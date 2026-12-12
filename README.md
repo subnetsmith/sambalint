@@ -30,7 +30,7 @@ $ java -jar sambalint.jar smb.conf
     6  MEDIUM  map-to-guest    a user who mistypes their password is let in as guest without being told; 'bad user' is the usual choice
    11  HIGH    guest-write     [media] lets anyone on the network write, change and delete files without a password
    13  MEDIUM  world-writable  'create mask = 0777' lets new files be written by every account on the server; drop the last digit to 4 or 5
-   18  MEDIUM  inline-comment  smb.conf has no comments after a value; it is not a valid yes/no, so Samba ignores it and keeps the default (no). Put the comment on its own line
+   18  MEDIUM  inline-comment  smb.conf has no comments after a value; it is not a valid yes/no, so Samba rejects the whole file ('Error loading services'). Put the comment on its own line
    20  HIGH    wide-links      [backup] follows symlinks out of the share, so a user who can make a link can read any file smbd can
    23  MEDIUM  system-path     [config] shares /etc, part of the operating system
 
@@ -63,7 +63,7 @@ testparm -s 2>/dev/null | java -jar sambalint.jar -
 | `system-path` | A share of `/`, `/etc`, `/var` and other system folders. |
 | `wide-links` | Symlinks that lead out of the share. High only when Samba really follows them. |
 | `world-writable` | A `create mask` or `directory mask` that gives every local account write access. |
-| `inline-comment` | `guest ok = no # note` is not a comment in Samba: the value becomes invalid and the default is used. |
+| `inline-comment` | `guest ok = no # note` is not a comment in Samba. The value becomes invalid and Samba rejects the whole file. On a path or user list the comment quietly becomes part of the value. |
 | `signing-off`, `security` | Signing turned off, or `security = share` from an old guide (removed in Samba 4.0). |
 | `bad-value`, `duplicate`, `syntax` | Values Samba ignores, keys set twice, lines it skips. |
 
@@ -77,7 +77,7 @@ This finds those in a second, with the line number and the reason.
 - It reads the file like Samba's parser: `[sections]`, `name = value` split on the first `=`, `#` and `;` only at the start of a line, and `\` to continue a line. Names ignore case and spaces, so `Guest OK` and `guestok` are the same.
 - Synonyms are folded into one name (`public` is `guest ok`, `writeable` and `write ok` are `writable`, `min protocol` is `server min protocol`).
 - Share options set in `[global]` are the default for every share, so a share is checked with its own value first, then the global one, then Samba's documented default.
-- For write access the later of `read only` and `writable` wins, as in Samba. A yes/no value Samba cannot read falls back to the default, so it is not counted as "yes".
+- For write access the later of `read only` and `writable` wins, as in Samba. A yes/no value Samba cannot read is reported as `bad-value` and not counted as "yes".
 - `wide links` is only high when `unix extensions` is off or `allow insecure wide links` is on, because otherwise Samba ignores it.
 
 ## Limits

@@ -81,10 +81,10 @@ public final class Tests {
     }
 
     static void inlineCommentKeepsDefault() {
-        // "yes # temp" is not a yes/no, so Samba keeps guest ok = no: no guest finding.
+        // "yes # temp" is not a yes/no: Samba rejects the file, so no guest finding on top.
         List<Finding> f = Rules.check(SmbConf.parse("[a]\npath = /srv/a\nguest ok = yes # temp\n"));
         assert f.size() == 1 && f.get(0).rule().equals("inline-comment") && f.get(0).line() == 3 : f;
-        assert f.get(0).message().contains("default (no)");
+        assert f.get(0).message().contains("rejects the whole file");
         assert rules("[a]\npath = /srv/a\nread only = nope\n").equals(List.of("bad-value"));
     }
 

@@ -71,18 +71,17 @@ public final class Rules {
             }
             if (INLINE_COMMENT.matcher(s.value()).find()) {
                 // Samba has no inline comments, so the "comment" changes the value.
-                // For a yes/no option that makes it invalid and Samba keeps the default.
+                // For a yes/no option that makes the value invalid, and Samba
+                // then rejects the whole file (checked against testparm in CI).
                 String effect = BOOL_DEFAULTS.containsKey(s.key())
-                        ? "it is not a valid yes/no, so Samba ignores it and keeps the default ("
-                          + yesNo(BOOL_DEFAULTS.get(s.key())) + ")"
+                        ? "it is not a valid yes/no, so Samba rejects the whole file ('Error loading services')"
                         : "Samba reads the comment as part of the value";
                 out.add(new Finding(s.line(), Severity.MEDIUM, "inline-comment",
                         "smb.conf has no comments after a value; " + effect
                                 + ". Put the comment on its own line"));
             } else if (BOOL_DEFAULTS.containsKey(s.key()) && bool(s.value()) == null) {
                 out.add(new Finding(s.line(), Severity.MEDIUM, "bad-value", "'" + s.value()
-                        + "' is not yes/no; Samba ignores it and keeps the default ("
-                        + yesNo(BOOL_DEFAULTS.get(s.key())) + ")"));
+                        + "' is not yes/no, so Samba rejects the whole file ('Error loading services')"));
             }
             if (MASKS.contains(s.key())) mask(s, out);
         }
@@ -213,7 +212,7 @@ public final class Rules {
 
     private static boolean isWritable(Setting s) {
         Boolean v = bool(s.value());
-        if (v == null) return false; // invalid: Samba keeps the default, read only
+        if (v == null) return false; // invalid: reported as bad-value; Samba will not load it anyway
         return s.key().equals("writable") ? v : !v;
     }
 
@@ -245,9 +244,5 @@ public final class Rules {
 
     private static String lower(Setting s) {
         return s.value().toLowerCase(Locale.ROOT);
-    }
-
-    private static String yesNo(boolean b) {
-        return b ? "yes" : "no";
     }
 }

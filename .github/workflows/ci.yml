@@ -14,12 +14,23 @@ jobs:
       - run: sh build.sh
       # Check the README's "testparm -s | sambalint -" route against real Samba.
       - run: sudo apt-get update -q && sudo apt-get install -y -q samba-common-bin
+      # The inline-comment rule says Samba rejects the file: check real testparm agrees.
       - run: |
-          set +e
-          testparm -s sample/smb.conf 2>testparm.err | tee merged.conf | java -jar sambalint.jar - | tee out.txt
-          status=${PIPESTATUS[2]}
+          testparm -s sample/smb.conf > /dev/null 2> testparm.err || true
           cat testparm.err
+          grep -q 'value is not boolean' testparm.err
+        shell: bash
+      # Without that line testparm loads it; its merged output must give the same findings.
+      - run: |
+          grep -v '# only alice' sample/smb.conf > loadable.conf
+          testparm -s loadable.conf 2> /dev/null > merged.conf
+          cat merged.conf
+          set +e
+          java -jar sambalint.jar merged.conf | tee out.txt
+          status=$?
           set -e
           test "$status" -eq 1
-          grep -q smb1 out.txt && grep -q guest-write out.txt && grep -q system-path out.txt
+          for rule in smb1 ntlmv1 map-to-guest guest-write world-writable wide-links system-path; do
+            grep -q " $rule " out.txt || { echo "missing $rule"; exit 1; }
+          done
         shell: bash
