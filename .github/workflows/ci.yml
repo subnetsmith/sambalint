@@ -16,8 +16,9 @@ jobs:
       - run: sudo apt-get update -q && sudo apt-get install -y -q samba-common-bin
       - run: |
           set +e
-          testparm -s sample/smb.conf 2>/dev/null | tee merged.conf | java -jar sambalint.jar - | tee out.txt
+          testparm -s sample/smb.conf 2>testparm.err | tee merged.conf | java -jar sambalint.jar - | tee out.txt
           status=${PIPESTATUS[2]}
+          cat testparm.err
           set -e
           test "$status" -eq 1
           grep -q smb1 out.txt && grep -q guest-write out.txt && grep -q system-path out.txt
