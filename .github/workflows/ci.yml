@@ -12,25 +12,7 @@ jobs:
           distribution: temurin
           java-version: '17'
       - run: sh build.sh
-      # Check the README's "testparm -s | sambalint -" route against real Samba.
-      - run: sudo apt-get update -q && sudo apt-get install -y -q samba-common-bin
-      # The inline-comment rule says Samba rejects the file: check real testparm agrees.
-      - run: |
-          testparm -s sample/smb.conf > /dev/null 2> testparm.err || true
-          cat testparm.err
-          grep -q 'value is not boolean' testparm.err
-        shell: bash
-      # Without that line testparm loads it; its merged output must give the same findings.
-      - run: |
-          grep -v '# only alice' sample/smb.conf > loadable.conf
-          testparm -s loadable.conf 2> /dev/null > merged.conf
-          cat merged.conf
-          set +e
-          java -jar sambalint.jar merged.conf | tee out.txt
-          status=$?
-          set -e
-          test "$status" -eq 1
-          for rule in smb1 ntlmv1 map-to-guest guest-write world-writable wide-links system-path; do
-            grep -q " $rule " out.txt || { echo "missing $rule"; exit 1; }
-          done
-        shell: bash
+      # Check our claims against the real Samba, and that Ubuntu's own config is clean.
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq samba smbclient
+      - run: java -jar sambalint.jar
+      - run: bash test/real-samba.sh
