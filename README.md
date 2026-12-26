@@ -2,14 +2,14 @@
 
 [![tests](https://github.com/subnetsmith/sambalint/actions/workflows/ci.yml/badge.svg)](https://github.com/subnetsmith/sambalint/actions/workflows/ci.yml)
 
-Reads your Samba `smb.conf` and flags settings that let strangers in, turn on SMB1 or open more of the server than you meant to share.
+Finds the lines in your Samba `smb.conf` that let strangers in, turn old weak logins back on, or stop Samba loading the file.
 
-```
-$ printf '[share]\npath = /srv/share\npublic = yes\nwriteable = yes\n' | java -jar sambalint.jar -
-    3  HIGH    guest-write     [share] lets anyone on the network write, change and delete files without a password
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/demo-dark.svg">
+  <img alt="Terminal: sambalint on sample/smb.conf, with its real output: SMB1 and NTLMv1 turned on, mistyped passwords let in as guest, a share anyone can write to, a create mask of 0777, a comment that stops Samba loading the file, links that lead out of a share and /etc being shared, each with the fix" src="docs/demo-light.svg">
+</picture>
 
-1 findings: 1 high, 0 medium, 0 low
-```
+Every finding ends with the fix: the line to write instead, or what to change.
 
 ## Install
 
@@ -17,76 +17,76 @@ $ printf '[share]\npath = /srv/share\npublic = yes\nwriteable = yes\n' | java -j
 curl -LO https://github.com/subnetsmith/sambalint/releases/latest/download/sambalint.jar
 ```
 
-Run it with `java -jar sambalint.jar` (Java 17 or newer). No other dependencies.
+It needs Java 17 or newer and nothing else.
 
 ## Use
 
-Check a config. The sample is in `sample/smb.conf` and uses made-up shares and users.
+On the server. With nothing after it, it looks for `/etc/samba/smb.conf`, then the FreeBSD, source-build and OpenWrt places, then `smb.conf` in the current folder. It changes nothing:
 
 ```
-$ java -jar sambalint.jar smb.conf
-    4  HIGH    smb1            'NT1' turns SMB1 back on: no pre-auth integrity and a history of remote-code bugs (EternalBlue). The default is SMB2_02
-    5  HIGH    ntlmv1          NTLMv1 logins are allowed; their responses can be cracked back to the password hash. Use 'ntlm auth = ntlmv2-only'
-    6  MEDIUM  map-to-guest    a user who mistypes their password is let in as guest without being told; 'bad user' is the usual choice
-   11  HIGH    guest-write     [media] lets anyone on the network write, change and delete files without a password
-   13  MEDIUM  world-writable  'create mask = 0777' lets new files be written by every account on the server; drop the last digit to 4 or 5
-   18  MEDIUM  inline-comment  smb.conf has no comments after a value; it is not a valid yes/no, so Samba rejects the whole file ('Error loading services'). Put the comment on its own line
-   20  HIGH    wide-links      [backup] follows symlinks out of the share, so a user who can make a link can read any file smbd can
-   23  MEDIUM  system-path     [config] shares /etc, part of the operating system
-
-8 findings: 4 high, 4 medium, 0 low
+java -jar sambalint.jar
 ```
 
-The first column is the line number. Exit code 1 means something was found. A clean file gives exit code 0:
+No Java on the server? Copy the file and check the copy:
 
 ```
-$ java -jar sambalint.jar good.conf
-
-0 findings: 0 high, 0 medium, 0 low
+scp user@server:/etc/samba/smb.conf .
+java -jar sambalint.jar smb.conf
 ```
 
-Read from a pipe with `-`, for example the merged config Samba itself sees:
+This sample is set up well:
 
 ```
-testparm -s 2>/dev/null | java -jar sambalint.jar -
+$ java -jar sambalint.jar sample/good.conf
+read sample/good.conf
+0 finding(s): 0 high, 0 medium, 0 low
 ```
+
+`-` reads from a pipe. Use it with `testparm -s` if your config has `include` or `copy` lines, because Samba then puts it all together first:
+
+```
+testparm -s | java -jar sambalint.jar -
+```
+
+`--json` prints the same for scripts. Exit code is 0 when nothing is found, 1 when something is, 2 on an error. Colour is used only on a terminal, and never when `NO_COLOR` is set.
 
 ## What it checks
 
 | Rule | Why it matters |
 |------|----------------|
+| `guest-write` | A share anyone can change without a password. Medium when `hosts allow` limits who can connect. `guest-read` is the read-only version (low). |
+| `hosts-open` | With `hosts allow` and a `hosts deny` that is not `ALL`, an address in neither list gets in. |
+| `root` | `force user = root`, `admin users` or `guest account = root`: files are handled as root, whatever their permissions say. |
 | `smb1` | `min protocol = NT1` (or older) turns SMB1 back on. |
-| `ntlmv1`, `lanman` | Old login methods whose responses crack back to the password. |
-| `null-passwords`, `plaintext` | Empty passwords allowed, or passwords sent in clear. |
-| `guest-write` | A share anyone can write to with no password. `guest-read` is the read-only version (low). |
-| `map-to-guest` | `bad password` quietly turns a mistyped password into a guest login. |
-| `system-path` | A share of `/`, `/etc`, `/var` and other system folders. |
-| `wide-links` | Symlinks that lead out of the share. High only when Samba really follows them. |
-| `world-writable` | A `create mask` or `directory mask` that gives every local account write access. |
-| `inline-comment` | `guest ok = no # note` is not a comment in Samba. The value becomes invalid and Samba rejects the whole file. On a path or user list the comment quietly becomes part of the value. |
-| `signing-off`, `security` | Signing turned off, or `security = share` from an old guide (removed in Samba 4.0). |
-| `bad-value`, `duplicate`, `syntax` | Values Samba ignores, keys set twice, lines it skips. |
+| `ntlmv1`, `lanman` | Old logins that can be cracked back to the password. |
+| `null-passwords`, `plaintext` | Empty passwords allowed, or `encrypt passwords = no`. |
+| `map-to-guest` | `bad password` turns a mistyped password into a guest login. |
+| `system-path` | A share of `/`, `/etc`, `/root`, `/usr` and other system folders. |
+| `wide-links` | Links that lead out of the share. Low when Samba ignores the setting. |
+| `world-writable` | A `create mask` or `directory mask` that gives every account on the server write access. |
+| `inline-comment` | `guest ok = no # note` is not a comment, and Samba cannot load the file. In `valid users` every word of the comment counts as a user. |
+| `bad-value`, `syntax` | `ntlm auth = on`, `security = share`, a missing `]`: Samba cannot load the file. |
+| `typo-name` | `valid_users` with an underscore is ignored, so the share is open to every user. |
+| `duplicate` | The same option set twice with different values. |
 
 ## Why it's useful
 
-`testparm` tells you if the file parses, not if it is safe. A home NAS share copied from an old guide often has SMB1, guest write access or a comment that silently changes a value.
-This finds those in a second, with the line number and the reason.
+`testparm` tells you if the file loads, not if it is safe.
+A share copied from an old guide often has SMB1, guest write access or `force user = root` in it, and nothing warns you.
 
 ## How it works
 
-- It reads the file like Samba's parser: `[sections]`, `name = value` split on the first `=`, `#` and `;` only at the start of a line, and `\` to continue a line. Names ignore case and spaces, so `Guest OK` and `guestok` are the same.
-- Synonyms are folded into one name (`public` is `guest ok`, `writeable` and `write ok` are `writable`, `min protocol` is `server min protocol`).
-- Share options set in `[global]` are the default for every share, so a share is checked with its own value first, then the global one, then Samba's documented default.
-- For write access the later of `read only` and `writable` wins, as in Samba. A yes/no value Samba cannot read is reported as `bad-value` and not counted as "yes".
-- `wide links` is only high when `unix extensions` is off or `allow insecure wide links` is on, because otherwise Samba ignores it.
+- It reads the file like Samba's own parser: comments only at the start of a line, `\` joins lines, and names ignore case and spaces. Other spellings count too (`public` is `guest ok`, `writeable` is `writable`).
+- Share options in `[global]` are the default for the shares below it. Shares above it do not get them, as in Samba.
+- To decide if a guest gets in, it looks at `guest ok`, `guest only`, `valid users`, `invalid users`, `read list`, `write list` and `hosts allow` together. So `guest ok = yes` with `valid users = alice` is not reported: Samba turns the guest away.
+- `test/real-samba.sh` checks this on every push. It starts a real Samba server on the test machine, tries each share without a password, and compares what happened with what sambalint said.
 
 ## Limits
 
-- It does not follow `include =` lines. Pipe in `testparm -s` to check the merged config.
-- It does not check `valid users`, `hosts allow` or file permissions on disk.
-- It does not know every Samba option, so it does not report unknown names. `testparm` does that.
-- Print shares (`printable = yes`) are skipped.
-
-Only use on systems you own or have permission to check.
+- It reads one file. `include`, `copy` and registry settings are not followed; it prints a note when it sees them.
+- It does not look at file permissions on disk. A guest can only change what the guest account may change there.
+- Groups such as `valid users = @family` are not looked up. If the guest account is in that group, guests get in and it will not say so.
+- It does not know every Samba option. `testparm` lists names Samba does not know.
+- Print shares and shares with `available = no` are skipped.
 
 Build from source with `sh build.sh` (runs the tests, then makes `sambalint.jar`).
